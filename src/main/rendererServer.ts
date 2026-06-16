@@ -76,17 +76,22 @@ export async function startRendererServer(rendererRoot: string): Promise<string>
         const code = url.searchParams.get('code')
         if (code) {
           try {
+            const params = new URLSearchParams()
+            params.append('grant_type', 'authorization_code')
+            params.append('code', code)
+            params.append('redirect_uri', `${baseUrl}/auth/callback`)
+            params.append('use_custom_token', 'true')
+
             const resp = await fetch('https://api.omi.me/v1/auth/token', {
               method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({
-                grant_type: 'authorization_code',
-                code,
-                redirect_uri: `${baseUrl}/auth/callback`,
-                use_custom_token: true
-              })
+              headers: { 'content-type': 'application/x-www-form-urlencoded' },
+              body: params.toString()
             })
-            const { custom_token } = await resp.json()
+            const data = await resp.json()
+            const custom_token = data.custom_token
+            if (!custom_token) {
+              throw new Error(`No custom_token returned from token exchange. Response: ${JSON.stringify(data)}`)
+            }
             // Forward token to renderer
             const { BrowserWindow } = await import('electron')
             BrowserWindow.getAllWindows().forEach((w) => {
