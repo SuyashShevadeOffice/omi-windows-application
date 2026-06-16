@@ -2,6 +2,13 @@
 
 This application provides Windows support for Omi, as the official Omi project currently focuses on Mac and iOS support. We created this Windows support application so we can run Omi on our own Windows machines.
 
+## Download
+
+You can download the pre-built Windows installer directly from the **Releases** page of this repository. 
+1. Go to [Releases](../../releases)
+2. Download `Omi for Windows-Setup-1.0.0.exe`
+3. Run the installer to start using Omi.
+
 ## Recommended IDE Setup
 
 - [VSCode](https://code.visualstudio.com/) + [ESLint](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint) + [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode)
