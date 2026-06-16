@@ -8,6 +8,7 @@ import {
   onAuthStateChanged,
   browserLocalPersistence,
   browserPopupRedirectResolver,
+  signInWithCustomToken,
   type User
 } from 'firebase/auth'
 
@@ -40,6 +41,20 @@ export async function signInWithGoogle(): Promise<User> {
   const provider = new GoogleAuthProvider()
   const result = await signInWithPopup(auth, provider)
   return result.user
+}
+
+if (window.omi) {
+  window.omi.onCustomToken((token) => {
+    signInWithCustomToken(auth, token).catch((e) =>
+      console.error('[firebase] custom-token sign-in failed:', e)
+    )
+  })
+}
+
+export function loginViaBrowser(): void {
+  if (window.omi) {
+    window.omi.loginViaBrowser()
+  }
 }
 
 export async function signOutUser(): Promise<void> {

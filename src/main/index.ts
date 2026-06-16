@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, session, nativeImage, desktopCapturer } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, session, nativeImage, desktopCapturer, Notification } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import iconPath from '../../resources/icon.png?asset'
@@ -38,6 +38,7 @@ import { startRewindOcr } from './rewind/ocrService'
 import { startRewindRetention } from './rewind/retentionRunner'
 import { prewarmPrimarySourceId } from './rewind/sourceId'
 import { perfMark, flushPerfMarks } from '../shared/perf'
+import { initTray } from './tray/trayManager'
 
 // Default the perf log to the user data dir so marks double as lightweight prod
 // telemetry. The bench runner overrides OMI_PERF_LOG to point at .bench/.
@@ -93,6 +94,9 @@ import {
   updateLocalConversationTitle
 } from './ipc/db'
 
+let isQuitting = false
+let hasShownTrayNotification = false
+
 function createWindow(): BrowserWindow {
   // Create the browser window. 1280x820 gives the two-column Record layout
   // (transcript + screen sidebar) room without overflow; min-size prevents the
@@ -128,6 +132,17 @@ function createWindow(): BrowserWindow {
   // frontmost. (The floating overlay keeps its own protection in overlay/window.ts.)
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
+  })
+  
+  mainWindow.on('close', (e) => {
+    if (!isQuitting) {
+      e.preventDefault()
+      mainWindow.hide()
+      if (!hasShownTrayNotification) {
+        new Notification({ title: 'Omi', body: 'Omi is still running in the background.' }).show()
+        hasShownTrayNotification = true
+      }
+    }
   })
   perfMark('window:created')
 
@@ -187,6 +202,21 @@ function createWindow(): BrowserWindow {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) {
+  app.quit()
+  process.exit(0)
+} else {
+  app.on('second-instance', () => {
+    const mainWindow = BrowserWindow.getAllWindows()[0]
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+    }
+  })
+}
+
 app.whenReady().then(async () => {
   perfMark('main:ready')
 
@@ -301,6 +331,15 @@ app.whenReady().then(async () => {
   })
   registerInsightHandlers()
   perfMark('main:handlers-registered')
+
+  ipcMain.handle('startup:get', () => app.getLoginItemSettings().openAtLogin)
+  ipcMain.handle('startup:set', (_e, enabled: boolean) =>
+    app.setLoginItemSettings({ openAtLogin: enabled, path: app.getPath('exe') })
+  )
+  ipcMain.on('auth:login-via-browser', () => {
+    const redirectUri = encodeURIComponent(`${rendererBaseUrl()}/auth/callback`)
+    shell.openExternal(`https://api.omi.me/v1/auth/authorize?provider=google&redirect_uri=${redirectUri}`)
+  })
   // One-time cold-start seed: rank the first brain map by real historical app
   // usage from the Windows UserAssist registry. No-op when disabled/off-Windows/
   // already seeded. Runs before the renderer's first KG build.
@@ -316,6 +355,10 @@ app.whenReady().then(async () => {
   registerScreenSynthHandlers()
 
   const mainWindow = createWindow()
+  
+  initTray(mainWindow, () => {
+    isQuitting = true
+  })
 
   // Defer non-essential background services until the window is ready to show, so
   // their synchronous setup (foreground-monitor koffi/user32 init ~60ms, rewind

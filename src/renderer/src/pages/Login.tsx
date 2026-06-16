@@ -1,22 +1,14 @@
 import { useState } from 'react'
-import { signInWithGoogle } from '../lib/firebase'
+import { loginViaBrowser } from '../lib/firebase'
 import omiLogo from '../assets/omilogo.png'
 
 export function Login(): React.JSX.Element {
-  const [signing, setSigning] = useState(false)
+  const [waiting, setWaiting] = useState(false)
 
-  const onClick = async (): Promise<void> => {
-    if (signing) return
-    setSigning(true)
-    try {
-      const user = await signInWithGoogle()
-      console.log('Signed in as', user.email)
-    } catch (e) {
-      console.error('Sign-in failed:', e)
-      alert(`Sign-in failed: ${(e as Error).message}`)
-    } finally {
-      setSigning(false)
-    }
+  const onClick = (): void => {
+    if (waiting) return
+    setWaiting(true)
+    loginViaBrowser()
   }
 
   return (
@@ -27,7 +19,7 @@ export function Login(): React.JSX.Element {
         <div className="h-48" />
         <button
           onClick={onClick}
-          disabled={signing}
+          disabled={waiting}
           className="flex items-center justify-center gap-3 rounded-xl bg-white px-8 py-3.5 font-medium text-black transition-opacity hover:opacity-90 disabled:opacity-60"
         >
           <svg viewBox="0 0 48 48" className="h-5 w-5">
@@ -36,7 +28,7 @@ export function Login(): React.JSX.Element {
             <path fill="#FBBC05" d="M10.54 28.59A14.5 14.5 0 0 1 9.5 24c0-1.59.28-3.14.76-4.59l-7.98-6.19A23.99 23.99 0 0 0 0 24c0 3.77.87 7.35 2.56 10.56l7.98-5.97z" />
             <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 5.97C6.51 42.62 14.62 48 24 48z" />
           </svg>
-          {signing ? 'Signing in…' : 'Sign in with Google'}
+          {waiting ? 'Opening browser…' : 'Sign in with Google'}
         </button>
       </div>
     </div>

@@ -150,7 +150,15 @@ const omi: OmiBridgeApi = {
     const listener = (): void => cb()
     ipcRenderer.on('conversations:changed', listener)
     return () => ipcRenderer.removeListener('conversations:changed', listener)
-  }
+  },
+  loginViaBrowser: () => ipcRenderer.send('auth:login-via-browser'),
+  onCustomToken: (cb: (token: string) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, token: string): void => cb(token)
+    ipcRenderer.on('auth:custom-token', listener)
+    return () => ipcRenderer.removeListener('auth:custom-token', listener)
+  },
+  getStartupEnabled: () => ipcRenderer.invoke('startup:get') as Promise<boolean>,
+  setStartupEnabled: (enabled: boolean) => ipcRenderer.invoke('startup:set', enabled) as Promise<void>
 }
 
 const omiOverlay: OmiOverlayApi = {

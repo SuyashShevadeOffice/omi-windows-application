@@ -69,6 +69,45 @@ export async function startRendererServer(rendererRoot: string): Promise<string>
   const server = createServer((req, res) => {
     void (async () => {
       const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+      
+      // Auth callback from system browser OAuth flow
+      if (pathname.startsWith('/auth/callback')) {
+        const url = new URL(req.url ?? '', `http://localhost:${server.address()?.['port'] || 5179}`)
+        const code = url.searchParams.get('code')
+        if (code) {
+          try {
+            const resp = await fetch('https://api.omi.me/v1/auth/token', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                grant_type: 'authorization_code',
+                code,
+                redirect_uri: `${baseUrl}/auth/callback`,
+                use_custom_token: true
+              })
+            })
+            const { custom_token } = await resp.json()
+            // Forward token to renderer
+            const { BrowserWindow } = await import('electron')
+            BrowserWindow.getAllWindows().forEach((w) => {
+              if (!w.isDestroyed()) w.webContents.send('auth:custom-token', custom_token)
+            })
+            // Respond to browser with success page
+            res.writeHead(200, { 'content-type': 'text/html' })
+            res.end(`<html><body style="font-family:sans-serif;text-align:center;padding:4rem">
+              <h2>✅ Signed in to Omi!</h2>
+              <p>You can close this browser tab and return to the app.</p>
+            </body></html>`)
+          } catch (err) {
+            console.error('[renderer-server] Auth exchange failed', err)
+            res.writeHead(500).end('Auth exchange failed')
+          }
+        } else {
+          res.writeHead(400).end('Missing code')
+        }
+        return
+      }
+
       const rel = pathname === '/' ? 'index.html' : pathname.slice(1)
       const file = normalize(join(root, rel))
       // Containment check — never serve anything outside the renderer dir.

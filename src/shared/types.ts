@@ -150,6 +150,10 @@ export type OmiBridgeApi = {
   listLocalConversations: () => Promise<LocalConversation[]>
   deleteLocalConversation: (id: string) => Promise<void>
   updateLocalConversationTitle: (id: string, title: string) => Promise<void>
+  loginViaBrowser: () => void
+  onCustomToken: (cb: (token: string) => void) => () => void
+  getStartupEnabled: () => Promise<boolean>
+  setStartupEnabled: (enabled: boolean) => Promise<void>
   // Recording hotkeys the main process must intercept (Alt+Space, which Windows
   // would otherwise consume for the system menu). The callback receives the
   // capture mode to toggle. Returns an unsubscribe function.

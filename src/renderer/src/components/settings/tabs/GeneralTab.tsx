@@ -1,13 +1,35 @@
-import { useState } from 'react'
-import { MessagesSquare } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { MessagesSquare, Rocket } from 'lucide-react'
 import { getPreferences, setPreferences } from '../../../lib/preferences'
 import { SettingRow } from '../SettingRow'
+import { Toggle } from '../Toggle'
 
 export function GeneralTab(): React.JSX.Element {
   const [chatHistoryMode, setChatHistoryMode] = useState(getPreferences().chatHistoryMode)
+  const [startupEnabled, setStartupEnabled] = useState(false)
+
+  useEffect(() => {
+    window.omi.getStartupEnabled().then(setStartupEnabled)
+  }, [])
 
   return (
-    <SettingRow
+    <>
+      <SettingRow
+        icon={Rocket}
+        title="Run on Startup"
+        subtitle="Automatically start Omi when you log in to Windows."
+        keywords="startup launch boot login windows"
+        control={
+          <Toggle
+            on={startupEnabled}
+            onChange={(v) => {
+              setStartupEnabled(v)
+              window.omi.setStartupEnabled(v)
+            }}
+          />
+        }
+      />
+      <SettingRow
       icon={MessagesSquare}
       title="Chat history"
       subtitle="By default, one ongoing conversation (shared with the floating bar) that persists across launches — scroll up in chat to load older messages. Or start a fresh conversation each launch."
@@ -31,5 +53,6 @@ export function GeneralTab(): React.JSX.Element {
         </select>
       }
     />
+    </>
   )
 }

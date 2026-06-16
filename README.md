@@ -6,8 +6,23 @@ This application provides Windows support for Omi, as the official Omi project c
 
 You can download the pre-built Windows installer directly from the **Releases** page of this repository. 
 1. Go to [Releases](../../releases)
-2. Download `Omi for Windows-Setup-1.0.0.exe`
+2. Download `Omi for Windows-Setup-2.0.0.exe` (Latest Release)
 3. Run the installer to start using Omi.
+
+## What's New in Version 2.0.0
+
+Version 2.0.0 adds several quality-of-life features and stability improvements for the Windows client:
+
+* **Background Operation & System Tray Support**:
+  * Closing the main window now minimizes the application to the system tray (notifying the user that it continues to run in the background).
+  * System tray icon context menu supports showing/hiding the main window, toggling run-on-startup, pausing/resuming screen capture, and quitting the application.
+  * Double-clicking the tray icon restores the window.
+* **Run on Startup Settings**:
+  * Easily toggle the application to launch automatically when Windows boots. Accessible in the **General** settings tab or directly from the system tray menu.
+* **Single Instance Lock**:
+  * Prevents multiple instances of Omi from running simultaneously, avoiding port collisions, database locking issues, and GPU cache conflicts. Subsequent launches automatically bring the active instance to the foreground.
+* **Browser-Based Google Sign-in**:
+  * Seamless Google authentication by routing OAuth requests securely through your default system browser instead of restricted embedded webviews. Callback processing is managed via a secure local loopback server.
 
 ## Recommended IDE Setup
 
@@ -66,4 +81,4 @@ npm run build:linux
 Vite inlines the `.env` values at build time, so a packaged installer needs no `.env` —
 the config is compiled into the binary.
 
-The compiled installer executable will be generated in the `dist/` folder (e.g., `dist/Omi for Windows-Setup-1.0.0.exe`).
+The compiled installer executable will be generated in the `dist/` folder (e.g., `dist/Omi for Windows-Setup-2.0.0.exe`).
