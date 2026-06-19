@@ -150,10 +150,6 @@ export type OmiBridgeApi = {
   listLocalConversations: () => Promise<LocalConversation[]>
   deleteLocalConversation: (id: string) => Promise<void>
   updateLocalConversationTitle: (id: string, title: string) => Promise<void>
-  loginViaBrowser: () => void
-  onCustomToken: (cb: (token: string) => void) => () => void
-  getStartupEnabled: () => Promise<boolean>
-  setStartupEnabled: (enabled: boolean) => Promise<void>
   // Recording hotkeys the main process must intercept (Alt+Space, which Windows
   // would otherwise consume for the system menu). The callback receives the
   // capture mode to toggle. Returns an unsubscribe function.
@@ -242,6 +238,17 @@ export type OmiBridgeApi = {
   rewindPruneNow: () => Promise<number>
   rewindPrimarySourceId: () => Promise<string | null>
   rewindSaveFrame: (data: Uint8Array) => Promise<{ captured: boolean; reason?: string }>
+  rewindClearData: () => Promise<boolean>
+  rewindDeleteFrame: (id: number) => Promise<boolean>
+  rewindDeleteFrameRange: (from: number, to: number) => Promise<number>
+  rewindGetLatestFrameContext: () => Promise<{
+    id: number
+    ts: number
+    app: string
+    windowTitle: string
+    ocrText: string
+    image: string | null
+  } | null>
   onRewindSettings: (cb: (s: RewindSettings) => void) => () => void
   /** Capture the primary screen once and OCR it, returning the recognized text
    *  (or '' on failure/timeout). Used by the chat to read the screen at send time. */
@@ -298,6 +305,10 @@ export type OmiBridgeApi = {
   screenSynthSetState: (patch: Partial<ScreenSynthState>) => Promise<ScreenSynthState>
   screenSynthAdvanceWatermark: (ts: number) => Promise<void>
   screenSynthRecordRun: (run: ScreenSynthRun) => Promise<void>
+  loginViaBrowser: () => Promise<void>
+  onCustomToken: (cb: (token: string) => void) => () => void
+  getStartupSettings: () => Promise<boolean>
+  setStartupSettings: (enabled: boolean) => Promise<boolean>
 }
 
 // --- Screen activity → memories (Rewind OCR synthesis) ---

@@ -41,7 +41,7 @@ export function Rewind(): React.JSX.Element {
         </div>
       ) : (
         <>
-          <RewindPlayer frames={r.frames} cursorTs={r.cursorTs} />
+          <RewindPlayer frames={r.frames} cursorTs={r.cursorTs} onDelete={r.reload} />
           <RewindThumbnailStrip frames={r.frames} cursorTs={r.cursorTs} onSeek={r.setCursorTs} />
           <RewindTimelineBar
             frames={r.frames}

@@ -8,6 +8,9 @@ import { callAgentLLM } from '../lib/agentLLM'
 import type { AutomationPlan } from '../../../shared/types'
 import { getPreferences } from '../lib/preferences'
 import { resolveChatId, mergeChatMessages } from '../lib/chatConversation'
+import { generate } from '../lib/geminiClient'
+import type { ChatApprovalState } from '../components/chat/ScreenApprovalDialog'
+import { toast } from '../lib/toast'
 
 export type ChatMsg = { id?: string; role: 'user' | 'assistant'; content: string }
 
@@ -28,6 +31,49 @@ export type UseChat = {
   send: (text: string) => Promise<void>
   /** Clear the thread to a fresh conversation (used by the overlay's Esc). */
   reset: () => void
+  approvalState: ChatApprovalState | null
+}
+
+function simulateStream(text: string, onChunk: (val: string) => void): () => void {
+  let current = ''
+  const words = text.split(/(\s+)/)
+  let index = 0
+  const interval = setInterval(() => {
+    if (index >= words.length) {
+      clearInterval(interval)
+      return
+    }
+    current += words[index]
+    onChunk(current)
+    index++
+  }, 25)
+  return () => clearInterval(interval)
+}
+
+function sanitizeGeminiContents(
+  contents: { role: 'user' | 'model'; parts: { text: string }[] }[]
+): { role: 'user' | 'model'; parts: { text: string }[] }[] {
+  if (contents.length === 0) return []
+  const sanitized: { role: 'user' | 'model'; parts: { text: string }[] }[] = []
+
+  for (const item of contents) {
+    if (sanitized.length === 0) {
+      if (item.role === 'user') {
+        sanitized.push({ ...item })
+      }
+      continue
+    }
+
+    const last = sanitized[sanitized.length - 1]
+    if (last.role === item.role) {
+      const lastText = last.parts.map((p) => p.text).join('\n')
+      const itemText = item.parts.map((p) => p.text).join('\n')
+      last.parts = [{ text: lastText + '\n' + itemText }]
+    } else {
+      sanitized.push({ ...item })
+    }
+  }
+  return sanitized
 }
 
 /**
@@ -43,6 +89,7 @@ export function useChat(opts?: { surface?: 'main' | 'overlay' }): UseChat {
 
   const [history, setHistory] = useState<ChatMsg[]>([])
   const [sending, setSending] = useState(false)
+  const [approvalState, setApprovalState] = useState<ChatApprovalState | null>(null)
 
   // Resolve the conversation id once for this hook's lifetime, based on the mode.
   // 'infinite' shares one stable id across launches AND across the main/overlay
@@ -195,6 +242,43 @@ export function useChat(opts?: { surface?: 'main' | 'overlay' }): UseChat {
     // planner then decides: park a plan, surface an error, or fall through to chat.
     setHistory((h) => [...h, userMsg])
 
+    // 1. Context approval flow
+    const approveEnabled = getPreferences().approveScreenContext ?? true
+    let screenText = ''
+    let skipScreen = false
+
+    if (approveEnabled) {
+      const latestFrame = await window.omi.rewindGetLatestFrameContext().catch(() => null)
+      // Only require approval if there is a frame and it's less than 5 minutes old
+      if (latestFrame && Date.now() - latestFrame.ts < 5 * 60 * 1000) {
+        setSending(true)
+        const choice = await new Promise<
+          'approve' | 'text-only' | 'delete-and-text-only' | 'cancel'
+        >((resolve) => {
+          setApprovalState({
+            text,
+            frame: latestFrame,
+            resolve
+          })
+        })
+        setApprovalState(null)
+        setSending(false)
+
+        if (choice === 'cancel') {
+          setHistory(baseHistory)
+          sendingRef.current = false
+          return
+        } else if (choice === 'text-only') {
+          skipScreen = true
+        } else if (choice === 'delete-and-text-only') {
+          skipScreen = true
+          await window.omi.rewindDeleteFrame(latestFrame.id).catch(() => null)
+        } else {
+          screenText = latestFrame.ocrText
+        }
+      }
+    }
+
     const verdict = await tryPlan(text)
     if (verdict.kind === 'planned') {
       // Consent + execution happen in a NATIVE Windows dialog (main process), so
@@ -227,6 +311,96 @@ export function useChat(opts?: { surface?: 'main' | 'overlay' }): UseChat {
       sendingRef.current = false
       return
     }
+
+    // Gather ambient context (prepend to the sent prompt, not the persisted one)
+    const localContext = await gatherLocalContext(userMsg.content)
+    if (!skipScreen && !screenText) {
+      screenText = await readCurrentScreen()
+    }
+    const screenContext = screenText
+      ? `[Screen context — OCR of what is on the user's screen right now, provided as background only. Use it ONLY if the user's message is about what is on their screen. If it is not, ignore this completely: do not describe, summarize, or mention the screen.]\n${screenText}`
+      : ''
+    const contextParts = [screenContext, localContext].filter(Boolean)
+    const textToSend = contextParts.length
+      ? `${contextParts.join('\n\n')}\n\n${userMsg.content}`
+      : userMsg.content
+
+    const chatProvider = getPreferences().chatProvider ?? 'omi'
+
+    if (chatProvider === 'gemini') {
+      const apiKey = getPreferences().geminiApiKey
+      const model = getPreferences().geminiModel ?? 'gemini-2.5-flash'
+
+      const assistantId = crypto.randomUUID()
+      setHistory((h) => [...h, { id: assistantId, role: 'assistant', content: 'Thinking...' }])
+      setSending(true)
+
+      try {
+        // Map history to Gemini content structure, capping at last 20 messages and filtering empty messages
+        const contents = baseHistory
+          .slice(-20)
+          .filter((msg) => msg.content && msg.content.trim() !== '')
+          .map((msg) => ({
+            role: msg.role === 'assistant' ? ('model' as const) : ('user' as const),
+            parts: [{ text: msg.content }]
+          }))
+        contents.push({
+          role: 'user',
+          parts: [{ text: textToSend }]
+        })
+
+        const reply = await generate(
+          {
+            model,
+            contents: sanitizeGeminiContents(contents)
+          },
+          apiKey
+        )
+
+        setHistory((h) => {
+          const next = [...h]
+          next[next.length - 1] = { id: assistantId, role: 'assistant', content: '' }
+          return next
+        })
+
+        simulateStream(reply, (val) => {
+          setHistory((h) => {
+            const next = [...h]
+            const lastIdx = next.length - 1
+            if (next[lastIdx]?.id === assistantId) {
+              next[lastIdx] = { id: assistantId, role: 'assistant', content: val }
+            }
+            return next
+          })
+        })
+
+        const finalHistory: ChatMsg[] = [
+          ...baseHistory,
+          userMsg,
+          { id: assistantId, role: 'assistant', content: reply }
+        ]
+        void persistChat(finalHistory)
+      } catch (e) {
+        const errMsg = `Error: ${(e as Error).message}`
+        setHistory((h) => {
+          const next = [...h]
+          next[next.length - 1] = { id: assistantId, role: 'assistant', content: errMsg }
+          return next
+        })
+        toast('Gemini Error', { tone: 'error', body: (e as Error).message })
+        const finalHistory: ChatMsg[] = [
+          ...baseHistory,
+          userMsg,
+          { id: assistantId, role: 'assistant', content: errMsg }
+        ]
+        void persistChat(finalHistory)
+      } finally {
+        sendingRef.current = false
+        setSending(false)
+      }
+      return
+    }
+
     const assistantId = crypto.randomUUID()
     const buildThread = (assistant: string): ChatMsg[] => [
       ...baseHistory,
@@ -242,22 +416,6 @@ export function useChat(opts?: { surface?: 'main' | 'overlay' }): UseChat {
     let assistantText = ''
     try {
       const token = await auth.currentUser?.getIdToken()
-      // Hybrid pre-step: gather context to PREPEND to the text we send (not what we
-      // persist). Both are best-effort ('' on failure) and run concurrently so the
-      // send isn't serialized behind them:
-      //   • current screen — the current screen's OCR text, attached as ambient
-      //     context to EVERY message. It's framed so the model ignores it unless the
-      //     message is actually about the screen, so it doesn't bloat answers. This
-      //     is an instant hot-cache read, so normal messages don't pay a capture cost;
-      //   • local KG/file context — apps/projects/tech the chat is grounded in.
-      const [screenContext, localContext] = await Promise.all([
-        readCurrentScreen(),
-        gatherLocalContext(userMsg.content)
-      ])
-      const contextParts = [screenContext, localContext].filter(Boolean)
-      const textToSend = contextParts.length
-        ? `${contextParts.join('\n\n')}\n\n${userMsg.content}`
-        : userMsg.content
       const res = await fetch(`${OMI_BASE}/v2/messages`, {
         method: 'POST',
         headers: {
@@ -320,7 +478,7 @@ export function useChat(opts?: { surface?: 'main' | 'overlay' }): UseChat {
       // keyword-less follow-up like "again"). Don't render that raw in the thread.
       if (looksLikeRawPlan(assistantText)) {
         assistantText =
-          "It looks like you want me to do something in an app. Phrase it as a direct command (e.g. \"type report in the search box\") with that app focused, and I'll show you a plan to approve."
+          'It looks like you want me to do something in an app. Phrase it as a direct command (e.g. "type report in the search box") with that app focused, and I\'ll show you a plan to approve.'
         setHistory((h) => {
           const next = [...h]
           next[next.length - 1] = { id: assistantId, role: 'assistant', content: assistantText }
@@ -358,5 +516,5 @@ export function useChat(opts?: { surface?: 'main' | 'overlay' }): UseChat {
     }
   }
 
-  return { history, sending, send, reset }
+  return { history, sending, send, reset, approvalState }
 }

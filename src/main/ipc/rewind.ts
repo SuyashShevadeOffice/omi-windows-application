@@ -1,11 +1,15 @@
 import { ipcMain, BrowserWindow } from 'electron'
-import { readFile } from 'fs/promises'
+import { readFile, rm, unlink } from 'fs/promises'
 import { resolve, sep } from 'path'
 import { getPrimarySourceId } from '../rewind/sourceId'
 import {
   listRewindFrames,
   searchRewindFrames,
-  rewindDayBounds
+  rewindDayBounds,
+  clearAllRewindFrames,
+  deleteRewindFrame,
+  deleteRewindFramesInTimeRange,
+  latestRewindFrame
 } from './db'
 import { groupFrames } from '../rewind/rewindGrouping'
 import {
@@ -18,7 +22,9 @@ import { rewindRoot } from '../rewind/paths'
 import type { RewindSettings } from '../../shared/types'
 
 export function registerRewindHandlers(): void {
-  ipcMain.handle('rewind:frames', async (_e, from: number, to: number) => listRewindFrames(from, to))
+  ipcMain.handle('rewind:frames', async (_e, from: number, to: number) =>
+    listRewindFrames(from, to)
+  )
   ipcMain.handle('rewind:dayBounds', async () => rewindDayBounds())
   ipcMain.handle('rewind:search', async (_e, query: string) => {
     const q = query.trim()
@@ -55,4 +61,48 @@ export function registerRewindHandlers(): void {
   ipcMain.handle('rewind:saveFrame', async (_e, data: Uint8Array) =>
     ingestRewindFrame(Buffer.from(data))
   )
+  ipcMain.handle('rewind:clearData', async () => {
+    clearAllRewindFrames()
+    const root = rewindRoot()
+    await rm(root, { recursive: true, force: true }).catch(() => undefined)
+    return true
+  })
+  ipcMain.handle('rewind:deleteFrame', async (_e, id: number) => {
+    const imgPath = deleteRewindFrame(id)
+    if (imgPath) {
+      await unlink(imgPath).catch(() => undefined)
+      return true
+    }
+    return false
+  })
+  ipcMain.handle('rewind:deleteFrameRange', async (_e, from: number, to: number) => {
+    const paths = deleteRewindFramesInTimeRange(from, to)
+    await Promise.all(paths.map((p) => unlink(p).catch(() => undefined)))
+    return paths.length
+  })
+  ipcMain.handle('rewind:getLatestFrameContext', async () => {
+    const frame = latestRewindFrame()
+    if (!frame) return null
+    try {
+      const buf = await readFile(frame.imagePath)
+      const base64 = `data:image/jpeg;base64,${buf.toString('base64')}`
+      return {
+        id: frame.id,
+        ts: frame.ts,
+        app: frame.app,
+        windowTitle: frame.windowTitle,
+        ocrText: frame.ocrText,
+        image: base64
+      }
+    } catch {
+      return {
+        id: frame.id,
+        ts: frame.ts,
+        app: frame.app,
+        windowTitle: frame.windowTitle,
+        ocrText: frame.ocrText,
+        image: null
+      }
+    }
+  })
 }

@@ -1,15 +1,25 @@
 import { useEffect, useState } from 'react'
-import { Monitor, Clock, CalendarClock, Ban, Brain, Lightbulb, X, Mic, Trash2 } from 'lucide-react'
+import {
+  Monitor,
+  Clock,
+  CalendarClock,
+  Ban,
+  Brain,
+  Lightbulb,
+  X,
+  Mic,
+  Trash2,
+  Eye,
+  AlertTriangle
+} from 'lucide-react'
 import { runScreenSynthesisOnce } from '../../../lib/screenSynthesis'
 import { BUILT_IN_EXCLUDED_APPS } from '../../../../../shared/rewindExclusions'
 import { SettingRow } from '../SettingRow'
 import { Toggle } from '../Toggle'
 import { getPreferences, setPreferences } from '../../../lib/preferences'
-import type {
-  RewindSettings,
-  ScreenSynthState,
-  InsightSettings
-} from '../../../../../shared/types'
+import { toast } from '../../../lib/toast'
+import { Spinner } from '../../ui/Spinner'
+import type { RewindSettings, ScreenSynthState, InsightSettings } from '../../../../../shared/types'
 
 // Preset cadences offered for proactive insights (minutes). Each run is a Gemini
 // call via Omi's proxy, so longer intervals mean less backend cost.
@@ -36,6 +46,66 @@ export function RewindTab(): React.JSX.Element {
     setPreferences({ retentionMode: mode })
   }
 
+  const [approveScreen, setApproveScreen] = useState<boolean>(
+    () => getPreferences().approveScreenContext ?? true
+  )
+  const toggleApproveScreen = (): void => {
+    const next = !approveScreen
+    setApproveScreen(next)
+    setPreferences({ approveScreenContext: next })
+  }
+
+  const [sched, setSched] = useState<'free-time' | 'scheduled' | 'manual'>(
+    () => getPreferences().processSnapshotSchedule ?? 'free-time'
+  )
+  const [schedTime, setSchedTime] = useState<string>(
+    () => getPreferences().scheduledTime ?? '02:00'
+  )
+  const [customFrom, setCustomFrom] = useState('')
+  const [customTo, setCustomTo] = useState('')
+  const [synthesizing, setSynthesizing] = useState(false)
+
+  const [confirmDelete, setConfirmDelete] = useState<'1h' | '24h' | 'all' | 'custom' | null>(null)
+
+  const handleDeleteTimeline = async (mode: '1h' | '24h' | 'all' | 'custom') => {
+    if (confirmDelete !== mode) {
+      setConfirmDelete(mode)
+      return
+    }
+    setConfirmDelete(null)
+    if (mode === 'all') {
+      await window.omi.rewindClearData()
+      toast('Cleared all history', { tone: 'success' })
+    } else if (mode === 'custom') {
+      const fromTs = new Date(customFrom).getTime()
+      const toTs = new Date(customTo).getTime()
+      if (Number.isNaN(fromTs) || Number.isNaN(toTs)) {
+        toast('Please select valid start and end times', { tone: 'warn' })
+        return
+      }
+      if (fromTs >= toTs) {
+        toast('Start time must be before end time', { tone: 'warn' })
+        return
+      }
+      const count = await window.omi.rewindDeleteFrameRange(fromTs, toTs)
+      toast(`Deleted ${count} snapshots`, { tone: 'success' })
+      setCustomFrom('')
+      setCustomTo('')
+    } else {
+      const duration = mode === '1h' ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000
+      const cutoff = Date.now() - duration
+      const count = await window.omi.rewindDeleteFrameRange(cutoff, Date.now())
+      toast(`Deleted ${count} snapshots`, { tone: 'success' })
+    }
+  }
+
+  // Clear delete confirmation after 3 seconds if not clicked again
+  useEffect(() => {
+    if (!confirmDelete) return
+    const t = setTimeout(() => setConfirmDelete(null), 3000)
+    return () => clearTimeout(t)
+  }, [confirmDelete])
+
   useEffect(() => {
     void window.omi.rewindGetSettings().then(setRewind)
     void window.omi.screenSynthGetState().then(setScreenSynth)
@@ -61,8 +131,18 @@ export function RewindTab(): React.JSX.Element {
     setScreenSynth(await window.omi.screenSynthSetState(patch))
   }
   const synthesizeNow = async (): Promise<void> => {
-    await runScreenSynthesisOnce()
-    setScreenSynth(await window.omi.screenSynthGetState())
+    if (synthesizing) return
+    setSynthesizing(true)
+    toast('Synthesizing screen activity into memories...', { tone: 'info' })
+    try {
+      const written = await runScreenSynthesisOnce(false)
+      setScreenSynth(await window.omi.screenSynthGetState())
+      toast(`Synthesis completed. Created ${written} memories.`, { tone: 'success' })
+    } catch {
+      toast('Synthesis failed', { tone: 'error' })
+    } finally {
+      setSynthesizing(false)
+    }
   }
   const patchInsight = async (patch: Partial<InsightSettings>): Promise<void> => {
     setInsight(await window.omi.insightSetSettings(patch))
@@ -85,11 +165,7 @@ export function RewindTab(): React.JSX.Element {
         subtitle="Always-on microphone. Omi turns what you hear into conversations automatically."
         keywords="continuous recording microphone audio always-on"
         control={
-          <Toggle
-            on={continuousRec}
-            onChange={toggleContinuous}
-            label="Continuous recording"
-          />
+          <Toggle on={continuousRec} onChange={toggleContinuous} label="Continuous recording" />
         }
       />
       <SettingRow
@@ -130,6 +206,19 @@ export function RewindTab(): React.JSX.Element {
         }
       />
       <SettingRow
+        icon={Eye}
+        title="Approve screen context"
+        subtitle="Confirm or edit screen snapshots and text before they are sent to the AI in chat."
+        keywords="approve screen context confirm edit review privacy"
+        control={
+          <Toggle
+            on={approveScreen}
+            onChange={toggleApproveScreen}
+            label="Approve screen context"
+          />
+        }
+      />
+      <SettingRow
         icon={Clock}
         title="Capture interval"
         subtitle="How often a frame is sampled."
@@ -137,14 +226,24 @@ export function RewindTab(): React.JSX.Element {
         control={
           <select
             value={rewind?.intervalMs ?? 1000}
-            onChange={(e) => rewind && saveRewind({ ...rewind, intervalMs: Number(e.target.value) })}
+            onChange={(e) =>
+              rewind && saveRewind({ ...rewind, intervalMs: Number(e.target.value) })
+            }
             disabled={!rewind}
             className="rounded-md bg-white/10 px-2 py-1.5 text-sm text-white focus:outline-none disabled:opacity-40"
           >
-            <option value={1000} className="bg-neutral-900">Every 1s</option>
-            <option value={2000} className="bg-neutral-900">Every 2s</option>
-            <option value={5000} className="bg-neutral-900">Every 5s</option>
-            <option value={10000} className="bg-neutral-900">Every 10s</option>
+            <option value={1000} className="bg-neutral-900">
+              Every 1s
+            </option>
+            <option value={2000} className="bg-neutral-900">
+              Every 2s
+            </option>
+            <option value={5000} className="bg-neutral-900">
+              Every 5s
+            </option>
+            <option value={10000} className="bg-neutral-900">
+              Every 10s
+            </option>
           </select>
         }
       />
@@ -191,7 +290,11 @@ export function RewindTab(): React.JSX.Element {
               placeholder="App name (e.g. Banking)"
               className="flex-1 rounded-lg bg-white/10 px-3 py-2 text-sm text-text-secondary focus:outline-none"
             />
-            <button onClick={addExcludedApp} disabled={!newExcluded.trim()} className="btn-ghost disabled:opacity-40">
+            <button
+              onClick={addExcludedApp}
+              disabled={!newExcluded.trim()}
+              className="btn-ghost disabled:opacity-40"
+            >
               Add
             </button>
           </div>
@@ -250,19 +353,62 @@ export function RewindTab(): React.JSX.Element {
               defaultValue={screenSynth.denylist.join('\n')}
               onBlur={(e) =>
                 void patchScreenSynth({
-                  denylist: e.target.value.split('\n').map((s) => s.trim()).filter(Boolean)
+                  denylist: e.target.value
+                    .split('\n')
+                    .map((s) => s.trim())
+                    .filter(Boolean)
                 })
               }
               className="w-full rounded-lg bg-white/10 px-3 py-2 text-sm text-text-secondary focus:outline-none"
             />
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-2.5 rounded-lg bg-white/5 p-3 border border-white/5 mt-2">
+              <label className="flex items-center justify-between text-xs text-text-secondary">
+                <span>Snapshot Processing Schedule</span>
+                <select
+                  value={sched}
+                  onChange={(e) => {
+                    const val = e.target.value as 'free-time' | 'scheduled' | 'manual'
+                    setSched(val)
+                    setPreferences({ processSnapshotSchedule: val })
+                  }}
+                  className="rounded bg-neutral-900 px-2 py-1 text-xs text-white focus:outline-none border border-white/10"
+                >
+                  <option value="free-time">Optimize & Free Time</option>
+                  <option value="scheduled">Scheduled Time</option>
+                  <option value="manual">Manual Only</option>
+                </select>
+              </label>
+
+              {sched === 'scheduled' && (
+                <label className="flex items-center justify-between text-xs text-text-secondary">
+                  <span>Scheduled Time</span>
+                  <input
+                    type="time"
+                    value={schedTime}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setSchedTime(val)
+                      setPreferences({ scheduledTime: val })
+                    }}
+                    className="rounded bg-neutral-900 px-2 py-1 text-xs text-white focus:outline-none border border-white/10"
+                  />
+                </label>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between mt-2 pt-2 border-t border-white/5">
               <span className="text-xs text-text-tertiary">
                 {screenSynth.lastRunAt
                   ? `Last run ${new Date(screenSynth.lastRunAt).toLocaleString()} — ${screenSynth.lastCount} memories`
                   : 'Not run yet'}
               </span>
-              <button onClick={() => void synthesizeNow()} className="btn-ghost">
-                Synthesize now
+              <button
+                onClick={() => void synthesizeNow()}
+                disabled={synthesizing}
+                className="btn-ghost disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {synthesizing && <Spinner className="h-3.5 w-3.5" />}
+                {synthesizing ? 'Processing...' : 'Process now'}
               </button>
             </div>
           </div>
@@ -311,8 +457,12 @@ export function RewindTab(): React.JSX.Element {
                 }
                 className="rounded-md bg-white/10 px-2 py-1.5 text-white focus:outline-none"
               >
-                <option value="omi" className="bg-neutral-900">Omi notification</option>
-                <option value="native" className="bg-neutral-900">Windows notification</option>
+                <option value="omi" className="bg-neutral-900">
+                  Omi notification
+                </option>
+                <option value="native" className="bg-neutral-900">
+                  Windows notification
+                </option>
               </select>
             </label>
             <button onClick={() => window.omi.insightTest()} className="btn-ghost self-start">
@@ -324,7 +474,10 @@ export function RewindTab(): React.JSX.Element {
               defaultValue={insight.denylist.join('\n')}
               onBlur={(e) =>
                 void patchInsight({
-                  denylist: e.target.value.split('\n').map((s) => s.trim()).filter(Boolean)
+                  denylist: e.target.value
+                    .split('\n')
+                    .map((s) => s.trim())
+                    .filter(Boolean)
                 })
               }
               className="w-full rounded-lg bg-white/10 px-3 py-2 text-sm text-text-secondary focus:outline-none"
@@ -332,6 +485,66 @@ export function RewindTab(): React.JSX.Element {
           </div>
         )}
       </SettingRow>
+
+      <div className="mt-8 rounded-2xl border border-red-500/10 bg-red-500/[0.02] p-5">
+        <h4 className="flex items-center gap-2 font-display text-base font-semibold text-red-400 mb-2">
+          <AlertTriangle className="h-4 w-4" /> Danger Zone
+        </h4>
+        <p className="text-xs text-text-secondary mb-4 leading-relaxed">
+          Wiping your timeline deletes recorded screenshots and OCR text stored locally. This action
+          is irreversible.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => handleDeleteTimeline('1h')}
+            className="rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-400 transition-colors"
+          >
+            {confirmDelete === '1h' ? 'Click again to confirm' : 'Clear last 1 hour'}
+          </button>
+          <button
+            onClick={() => handleDeleteTimeline('24h')}
+            className="rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-400 transition-colors"
+          >
+            {confirmDelete === '24h' ? 'Click again to confirm' : 'Clear last 24 hours'}
+          </button>
+          <button
+            onClick={() => handleDeleteTimeline('all')}
+            className="rounded-xl bg-red-500/10 hover:bg-red-500/20 px-3.5 py-2 text-xs font-semibold text-red-400 transition-colors"
+          >
+            {confirmDelete === 'all' ? 'Click again to confirm' : 'Clear all history'}
+          </button>
+        </div>
+
+        <div className="mt-4 border-t border-red-500/10 pt-4">
+          <span className="text-xs font-semibold text-red-400 block mb-2">Clear Custom Range</span>
+          <div className="flex flex-col sm:flex-row items-end gap-2.5">
+            <div className="flex-1 flex flex-col gap-1">
+              <span className="text-[10px] text-text-tertiary">From</span>
+              <input
+                type="datetime-local"
+                value={customFrom}
+                onChange={(e) => setCustomFrom(e.target.value)}
+                className="w-full rounded-lg bg-white/5 border border-white/10 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500/30"
+              />
+            </div>
+            <div className="flex-1 flex flex-col gap-1">
+              <span className="text-[10px] text-text-tertiary">To</span>
+              <input
+                type="datetime-local"
+                value={customTo}
+                onChange={(e) => setCustomTo(e.target.value)}
+                className="w-full rounded-lg bg-white/5 border border-white/10 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500/30"
+              />
+            </div>
+            <button
+              onClick={() => handleDeleteTimeline('custom')}
+              className="rounded-xl border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 px-4 py-2 text-xs font-semibold text-red-400 transition-colors shrink-0 font-medium"
+            >
+              {confirmDelete === 'custom' ? 'Click again to confirm' : 'Clear Range'}
+            </button>
+          </div>
+        </div>
+      </div>
     </>
   )
 }

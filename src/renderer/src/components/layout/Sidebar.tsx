@@ -9,7 +9,9 @@ import {
   Monitor,
   Mic,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Sun,
+  Moon
 } from 'lucide-react'
 import { auth, onAuthStateChanged } from '../../lib/firebase'
 import { getPreferences, onPreferencesChange, setPreferences } from '../../lib/preferences'
@@ -37,13 +39,19 @@ export function Sidebar(): React.JSX.Element {
   const [collapsed, setCollapsed] = useState<boolean>(
     () => localStorage.getItem(COLLAPSE_KEY) === '1'
   )
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => getPreferences().theme ?? 'dark')
   const [rewind, setRewind] = useState<RewindSettings | null>(null)
   const { pathname } = useLocation()
 
   useEffect(() => onAuthStateChanged(auth, (u) => setUser(u)), [])
 
-  // Keep the displayed name in sync with the editable Settings/onboarding name.
-  useEffect(() => onPreferencesChange((p) => setPrefName(p.displayName)), [])
+  // Keep the displayed name and theme in sync with the preferences.
+  useEffect(() => {
+    return onPreferencesChange((p) => {
+      setPrefName(p.displayName)
+      if (p.theme) setTheme(p.theme)
+    })
+  }, [])
 
   useEffect(() => {
     localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0')
@@ -144,7 +152,7 @@ export function Sidebar(): React.JSX.Element {
   return (
     <nav
       className={cn(
-        'slide-in-left relative z-50 flex h-full shrink-0 flex-col border-r border-white/10 bg-[#0a0a0a] px-2 py-3',
+        'slide-in-left relative z-50 flex h-full shrink-0 flex-col border-r border-white/10 bg-[color:var(--sidebar-bg)] px-2 py-3',
         'transition-[width] duration-200 ease-out',
         collapsed ? 'w-16' : 'w-60'
       )}
@@ -159,21 +167,42 @@ export function Sidebar(): React.JSX.Element {
             collapsed ? 'pointer-events-none w-0 opacity-0' : 'w-auto opacity-100'
           )}
         />
-        <button
-          onClick={() => setCollapsed((c) => !c)}
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className={cn(
-            'shrink-0 rounded-lg p-1.5 text-white/40 transition-colors hover:text-white/80',
-            HOVER
-          )}
-        >
-          {collapsed ? (
-            <PanelLeftOpen className="h-4 w-4" strokeWidth={1.75} />
-          ) : (
-            <PanelLeftClose className="h-4 w-4" strokeWidth={1.75} />
-          )}
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => {
+              const next = theme === 'light' ? 'dark' : 'light'
+              setTheme(next)
+              setPreferences({ theme: next })
+            }}
+            title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+            aria-label={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+            className={cn(
+              'shrink-0 rounded-lg p-1.5 text-white/40 transition-colors hover:text-white/80',
+              HOVER
+            )}
+          >
+            {theme === 'light' ? (
+              <Moon className="h-4 w-4" strokeWidth={1.75} />
+            ) : (
+              <Sun className="h-4 w-4" strokeWidth={1.75} />
+            )}
+          </button>
+          <button
+            onClick={() => setCollapsed((c) => !c)}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className={cn(
+              'shrink-0 rounded-lg p-1.5 text-white/40 transition-colors hover:text-white/80',
+              HOVER
+            )}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="h-4 w-4" strokeWidth={1.75} />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" strokeWidth={1.75} />
+            )}
+          </button>
+        </div>
       </div>
 
       <div className="my-2 h-px w-full bg-white/10" />

@@ -39,6 +39,13 @@ export type Preferences = {
   // disables the sweep. Read with `?? 'dry-run'`.
   retentionMode?: 'off' | 'dry-run' | 'live'
   onboardingCompletedAt?: number
+  theme?: 'light' | 'dark'
+  approveScreenContext?: boolean
+  chatProvider?: 'omi' | 'gemini'
+  geminiApiKey?: string
+  geminiModel?: string
+  processSnapshotSchedule?: 'free-time' | 'scheduled' | 'manual'
+  scheduledTime?: string // e.g. "02:00"
 }
 
 const defaults: Preferences = {
@@ -49,7 +56,13 @@ const defaults: Preferences = {
   // Infinite by default: one ongoing conversation that persists across launches
   // and is accessible from the beginning (the Home thread windows it in as you
   // scroll up). Users can switch back to 'per-launch' in Settings.
-  chatHistoryMode: 'infinite'
+  chatHistoryMode: 'infinite',
+  theme: 'dark',
+  approveScreenContext: true,
+  chatProvider: 'omi',
+  geminiModel: 'gemini-2.5-flash',
+  processSnapshotSchedule: 'free-time',
+  scheduledTime: '02:00'
 }
 
 function load(): Preferences {

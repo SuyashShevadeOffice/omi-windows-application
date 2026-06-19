@@ -12,6 +12,7 @@ import omiMark from '../assets/omi-logo.png'
 import { maybeStartScreenSynthesis } from '../lib/screenSynthesis'
 import { maybeStartInsightEngine } from '../lib/insightEngine'
 import { maybeStartRetentionSweep } from '../lib/retentionSweep'
+import { ScreenApprovalDialog } from '../components/chat/ScreenApprovalDialog'
 
 function firstName(u: User | null): string {
   const display = u?.displayName?.trim().split(/\s+/)[0]
@@ -285,7 +286,10 @@ export function Home(): React.JSX.Element {
                         <img
                           src={photoURL ?? ''}
                           alt=""
-                          className={cn('h-full w-full object-cover', photoURL ? 'block' : 'hidden')}
+                          className={cn(
+                            'h-full w-full object-cover',
+                            photoURL ? 'block' : 'hidden'
+                          )}
                           referrerPolicy="no-referrer"
                           onError={(e) => {
                             const el = e.currentTarget
@@ -318,9 +322,7 @@ export function Home(): React.JSX.Element {
                       {isUser ? (
                         <div className="whitespace-pre-wrap">{m.content}</div>
                       ) : (
-                        <Markdown
-                          text={m.content || (chat.sending && isLast ? '…' : '')}
-                        />
+                        <Markdown text={m.content || (chat.sending && isLast ? '…' : '')} />
                       )}
                     </div>
                   </div>
@@ -344,6 +346,8 @@ export function Home(): React.JSX.Element {
 
       {/* Bottom spacer (collapses as the conversation starts). */}
       <div aria-hidden />
+
+      {chat.approvalState && <ScreenApprovalDialog state={chat.approvalState} />}
     </div>
   )
 }

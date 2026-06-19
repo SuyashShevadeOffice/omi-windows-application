@@ -5,6 +5,10 @@ export default {
   theme: {
     extend: {
       colors: {
+        white: ({ opacityValue }: { opacityValue?: string | number }) =>
+          opacityValue ? `rgba(var(--white-color-rgb), ${opacityValue})` : `rgb(var(--white-color-rgb))`,
+        black: ({ opacityValue }: { opacityValue?: string | number }) =>
+          opacityValue ? `rgba(var(--black-color-rgb), ${opacityValue})` : `rgb(var(--black-color-rgb))`,
         bg: {
           primary: 'transparent',
           secondary: 'transparent',
@@ -13,25 +17,25 @@ export default {
           color: 'transparent'
         },
         text: {
-          primary: 'rgba(255, 255, 255, 0.95)',
-          secondary: 'rgba(255, 255, 255, 0.72)',
-          tertiary: 'rgba(255, 255, 255, 0.48)',
-          quaternary: 'rgba(255, 255, 255, 0.32)'
+          primary: 'rgba(var(--text-primary-rgb), 0.95)',
+          secondary: 'rgba(var(--text-secondary-rgb), 0.72)',
+          tertiary: 'rgba(var(--text-tertiary-rgb), 0.48)',
+          quaternary: 'rgba(var(--text-quaternary-rgb), 0.32)'
         },
         purple: {
-          primary: 'rgba(255, 255, 255, 0.9)',
-          secondary: 'rgba(255, 255, 255, 0.75)',
-          accent: 'rgba(255, 255, 255, 0.6)',
-          light: 'rgba(255, 255, 255, 0.95)'
+          primary: 'rgba(var(--text-primary-rgb), 0.9)',
+          secondary: 'rgba(var(--text-secondary-rgb), 0.75)',
+          accent: 'rgba(var(--text-tertiary-rgb), 0.6)',
+          light: 'rgba(var(--text-primary-rgb), 0.95)'
         },
         signal: {
-          record: 'rgba(255, 255, 255, 0.9)',
-          recordDim: 'rgba(255, 255, 255, 0.2)'
+          record: 'rgba(var(--text-primary-rgb), 0.9)',
+          recordDim: 'rgba(var(--text-primary-rgb), 0.2)'
         },
-        success: 'rgba(255, 255, 255, 0.85)',
-        warning: 'rgba(255, 255, 255, 0.65)',
-        error: 'rgba(255, 255, 255, 0.75)',
-        info: 'rgba(255, 255, 255, 0.72)'
+        success: 'rgba(var(--text-primary-rgb), 0.85)',
+        warning: 'rgba(var(--text-primary-rgb), 0.65)',
+        error: 'rgba(var(--text-primary-rgb), 0.75)',
+        info: 'rgba(var(--text-primary-rgb), 0.72)'
       },
       fontFamily: {
         display: [

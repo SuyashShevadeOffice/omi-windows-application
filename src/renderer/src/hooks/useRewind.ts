@@ -26,9 +26,13 @@ export function useRewind(): RewindState {
   const [results, setResults] = useState<RewindSearchGroup[]>([])
   const playTimer = useRef<ReturnType<typeof setInterval> | null>(null)
   const framesRef = useRef(frames)
-  useEffect(() => { framesRef.current = frames }, [frames])
+  useEffect(() => {
+    framesRef.current = frames
+  }, [frames])
   const cursorRef = useRef(cursorTs)
-  useEffect(() => { cursorRef.current = cursorTs }, [cursorTs])
+  useEffect(() => {
+    cursorRef.current = cursorTs
+  }, [cursorTs])
 
   const reload = useCallback(async () => {
     const b = await window.omi.rewindDayBounds()
@@ -60,8 +64,31 @@ export function useRewind(): RewindState {
       if (b.max <= haveMax) return
       const incoming = await window.omi.rewindFrames(haveMax + 1, b.max)
       if (!alive || incoming.length === 0) return
+
+      // Skip duplicate frames before merging to save resources and tokens
+      const filteredIncoming: typeof incoming = []
+      let lastFrame = current.length > 0 ? current[current.length - 1] : null
+
+      for (const frame of incoming) {
+        const isIdentical =
+          lastFrame &&
+          frame.app === lastFrame.app &&
+          frame.windowTitle === lastFrame.windowTitle &&
+          (frame.ocrText ?? '').trim() === (lastFrame.ocrText ?? '').trim()
+
+        if (isIdentical) {
+          console.log(`[rewind-skip] Identical - Skipping frame ${frame.id ?? frame.ts} to save tokens`)
+        } else {
+          console.log(`[rewind-skip] Different - Queuing frame ${frame.id ?? frame.ts}`)
+          filteredIncoming.push(frame)
+          lastFrame = frame
+        }
+      }
+
+      if (filteredIncoming.length === 0) return
+
       const following = isFollowingLive(cursorRef.current, current)
-      const merged = mergeFrames(current, incoming)
+      const merged = mergeFrames(current, filteredIncoming)
       setFrames(merged)
       if (following) setCursorTs(merged[merged.length - 1].ts)
     }, LIVE_POLL_MS)

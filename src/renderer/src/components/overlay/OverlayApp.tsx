@@ -6,6 +6,7 @@ import { usePushToTalk } from '../../hooks/usePushToTalk'
 import { auth } from '../../lib/firebase'
 import { Waveform } from './Waveform'
 import { ChatMessages } from '../chat/ChatMessages'
+import { ScreenApprovalDialog } from '../chat/ScreenApprovalDialog'
 import './overlay.css'
 
 /** Slim draggable strip with a centered grab handle. The whole strip is a drag
@@ -22,7 +23,7 @@ function DragHandle(): React.JSX.Element {
  *  hide/show so chat history persists within a session; Esc resets the thread in
  *  place (useChat.reset) and replays the entrance animation via `replayEnter`. */
 function OverlayPanel({ replayEnter }: { replayEnter: () => void }): React.JSX.Element {
-  const { history, sending, send, reset } = useChat({ surface: 'overlay' })
+  const { history, sending, send, reset, approvalState } = useChat({ surface: 'overlay' })
   const [draft, setDraft] = useState('')
   const [leaving, setLeaving] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -227,6 +228,7 @@ function OverlayPanel({ replayEnter }: { replayEnter: () => void }): React.JSX.E
           <div className="px-1 text-[11px] text-red-400">Voice: {ptt.error}</div>
         )}
       </div>
+      {approvalState && <ScreenApprovalDialog state={approvalState} />}
     </div>
   )
 }

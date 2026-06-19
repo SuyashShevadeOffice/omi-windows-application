@@ -97,6 +97,11 @@ const omi: OmiBridgeApi = {
   rewindPruneNow: () => ipcRenderer.invoke('rewind:pruneNow'),
   rewindPrimarySourceId: () => ipcRenderer.invoke('rewind:primarySourceId'),
   rewindSaveFrame: (data: Uint8Array) => ipcRenderer.invoke('rewind:saveFrame', data),
+  rewindClearData: () => ipcRenderer.invoke('rewind:clearData'),
+  rewindDeleteFrame: (id: number) => ipcRenderer.invoke('rewind:deleteFrame', id),
+  rewindDeleteFrameRange: (from: number, to: number) =>
+    ipcRenderer.invoke('rewind:deleteFrameRange', from, to),
+  rewindGetLatestFrameContext: () => ipcRenderer.invoke('rewind:getLatestFrameContext'),
   screenReadText: () => ipcRenderer.invoke('screen:readNow'),
   screenSynthFramesSince: () => ipcRenderer.invoke('screenSynth:framesSince'),
   screenSynthGetState: () => ipcRenderer.invoke('screenSynth:getState'),
@@ -151,14 +156,14 @@ const omi: OmiBridgeApi = {
     ipcRenderer.on('conversations:changed', listener)
     return () => ipcRenderer.removeListener('conversations:changed', listener)
   },
-  loginViaBrowser: () => ipcRenderer.send('auth:login-via-browser'),
+  loginViaBrowser: () => ipcRenderer.invoke('auth:loginViaBrowser'),
   onCustomToken: (cb: (token: string) => void) => {
-    const listener = (_e: Electron.IpcRendererEvent, token: string): void => cb(token)
+    const listener = (_e: unknown, token: string): void => cb(token)
     ipcRenderer.on('auth:custom-token', listener)
     return () => ipcRenderer.removeListener('auth:custom-token', listener)
   },
-  getStartupEnabled: () => ipcRenderer.invoke('startup:get') as Promise<boolean>,
-  setStartupEnabled: (enabled: boolean) => ipcRenderer.invoke('startup:set', enabled) as Promise<void>
+  getStartupSettings: () => ipcRenderer.invoke('startup:get'),
+  setStartupSettings: (enabled: boolean) => ipcRenderer.invoke('startup:set', enabled)
 }
 
 const omiOverlay: OmiOverlayApi = {

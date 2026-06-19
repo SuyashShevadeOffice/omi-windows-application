@@ -13,9 +13,8 @@ import { SourcePicker } from './components/SourcePicker'
 // brain map — wrapping the page in Suspense breaks the BrainGraph render. The
 // direct import keeps the map reliable; the bundle-size win is not worth it.
 import { Onboarding } from './pages/Onboarding'
-import { consumePendingRoute } from './lib/preferences'
+import { consumePendingRoute, getPreferences, onPreferencesChange } from './lib/preferences'
 import { useOnboardingComplete } from './hooks/useOnboardingComplete'
-import { getPreferences } from './lib/preferences'
 import { SandboxBadge } from './components/SandboxBadge'
 import { OverlayApp } from './components/overlay/OverlayApp'
 import { RewindCaptureHost } from './components/rewind/RewindCaptureHost'
@@ -109,6 +108,19 @@ function App(): React.JSX.Element {
   // origin-scoped localStorage, which the file:// bench profile can't inherit
   // from the dev session, so without this the bench would stall on the wizard.
   const onboarded = useOnboardingComplete() || !!window.omi?.isBench
+
+  useEffect(() => {
+    const applyTheme = (t?: 'light' | 'dark') => {
+      const active = t ?? 'dark'
+      if (active === 'light') {
+        document.documentElement.classList.add('light')
+      } else {
+        document.documentElement.classList.remove('light')
+      }
+    }
+    applyTheme(getPreferences().theme)
+    return onPreferencesChange((prefs) => applyTheme(prefs.theme))
+  }, [])
 
   // Tell main whether the summon shortcut may open the overlay. Enabled once
   // onboarding is complete; during onboarding the shortcut-setup step enables it
